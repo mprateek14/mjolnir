@@ -13,6 +13,7 @@ function fail(reason) {
 }
 
 // No token: the app knows a request is ours from the extension's ID, which the browser adds and a web page cannot fake.
+// Returns false when the hand-off failed, otherwise what the app answered ({ ticket } for a file link).
 async function send(url, referrer, filename, path = '/add') {
   // A page link carries no cookies; the app looks the video up itself.
   const cookies = path === '/link' ? [] : await chrome.cookies.getAll({ url }).catch(() => []);
@@ -31,7 +32,7 @@ async function send(url, referrer, filename, path = '/add') {
     chrome.action.setBadgeBackgroundColor({ color: '#2fb26a' });
     setTimeout(() => chrome.action.setBadgeText({ text: '' }), 4000);
     chrome.action.setTitle({ title: 'Mjolnir' });
-    return true;
+    return (await r.json().catch(() => null)) || {};
   } catch {
     return fail('the app is not running'); // let the browser keep the download
   }
@@ -46,14 +47,39 @@ async function getConfig() {
   } catch { return null; }
 }
 
+// One rule: a download the browser says is under the limit stays with the browser. Anything else goes to the app,
+// whose file-info window opens. The browser's own download waits, paused, behind it:
+//  - Start download or Download later in the app: the app has it, and the browser's copy is removed.
+//  - Cancel or closing the window: the browser's download carries on, nothing is lost.
 chrome.downloads.onCreated.addListener(async (item) => {
   if (item.state !== 'in_progress' || !/^https?:/.test(item.url)) return;
   const cfg = (await getConfig()) || { enabled: true, minBytes: MIN_BYTES };
   if (!cfg.enabled) return;
   if (item.totalBytes > 0 && item.totalBytes < cfg.minBytes) return;
-  const ok = await send(item.finalUrl || item.url, item.referrer, '');
-  if (ok) chrome.downloads.cancel(item.id, () => chrome.downloads.erase({ id: item.id }));
+  const sent = await send(item.finalUrl || item.url, item.referrer, '');
+  if (!sent) return;   // the app is not running or refused: the browser keeps it
+  chrome.downloads.pause(item.id, () => void chrome.runtime.lastError);
+  await waitForAnswer(item.id, sent.ticket);
 });
+
+const ASK_MS = 700;
+async function waitForAnswer(id, ticket) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, ASK_MS));
+    // the user cancelled or removed it in the browser, or it finished before we could pause it: nothing to decide
+    const [cur] = await chrome.downloads.search({ id }).catch(() => []);
+    if (!cur || cur.state !== 'in_progress') return;
+    let state = 'unknown';
+    try {
+      const r = await fetch(`${BRIDGE}/result`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket }) });
+      if (r.ok) state = (await r.json()).state;
+    } catch { /* the app closed: let the browser carry on */ }
+    if (state === 'open') continue;
+    if (state === 'taken') chrome.downloads.cancel(id, () => chrome.downloads.erase({ id }));
+    else chrome.downloads.resume(id, () => void chrome.runtime.lastError);
+    return;
+  }
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -116,7 +142,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!pick) { reply({ ok: false, reason: 'Nothing to download on this page.' }); return; }
         ok = await send(pick, msg.url, '', '/stream');
       }
-      reply({ ok, reason: ok ? '' : lastReason });
+      reply({ ok: !!ok, reason: ok ? '' : lastReason });
     })();
     return true;   // the answer comes later
   }

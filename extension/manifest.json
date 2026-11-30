@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mjolnir Integration",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApo5WleJiggNhQOKNUutxG0wpH1mTFC/pFikXmOLqkGpkcKmTiF8hMEu7+CyExRgA9EsYxOk+6jaG4ZeBJqkMXnMbvW0Jpwiy5obFil4xsgBZqKEjHJflLuGrmAMYi7tQrf9hnG3YUW7KbORA8o2A1KhHL8MXp+YsyHMyikrYakX7va/kp1faK6N7XTRDDppzQdrUdU3R5nEhnEJHsCuhEMqplc9rR/fQPFg/7ipVfg3KOjoj63TeOx8cxSBQG582nxAp7IhzVfEN+A7nBw/gI23CGB2TgAnL9FnvQnHeoioe8rChRvXVicvFykm7JrsjKJFhNDcHgSGHWxybdaPbWwIDAQAB",
   "description": "Sends downloads from Chrome or Edge to the Mjolnir desktop app.",
   "permissions": [

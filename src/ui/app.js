@@ -314,7 +314,13 @@ function paintRow(el, d) {
   const [b, small] = el.querySelector('.nm').children;
   b.textContent = d.filename || d.url;
   b.title = d.filename || d.url;
-  small.textContent = d.status === 'error' ? d.error : hostOf(d.url) + (d.type === 'hls' || d.type === 'dash' ? `  ·  ${d.type.toUpperCase()}${d.quality ? ' ' + d.quality.split(' ')[0] : ''}` : '') + (d.status === 'downloading' ? `  ·  ${d.connections} connections` : '') + (!d.resumable && d.size > 0 ? '  ·  no resume' : '') + (d.comment ? `  ·  ${d.comment}` : '');
+  // the link itself is in the detail bar, so the row only carries what is not shown elsewhere
+  const notes = [];
+  if (d.type === 'hls' || d.type === 'dash') notes.push(d.type.toUpperCase() + (d.quality ? ' ' + d.quality.split(' ')[0] : ''));
+  if (d.status === 'downloading') notes.push(`${d.connections} connections`);
+  if (!d.resumable && d.size > 0) notes.push('no resume');
+  if (d.comment) notes.push(d.comment);
+  small.textContent = d.status === 'error' ? d.error : notes.join('  ·  ');
   el.querySelector('.sz').textContent = d.size > 0 ? (d.chunks && d.status !== 'completed' ? '~' : '') + bytes(d.size) : (d.downloaded ? bytes(d.downloaded) : '');
   el.querySelector('.bar i').style.width = pct + '%';
   el.querySelector('.pct').textContent = d.chunks && d.chunks[1] ? `${pct.toFixed(1)}%  ·  ${d.chunks[0]}/${d.chunks[1]} chunks` : d.size > 0 ? `${pct.toFixed(1)}%  ·  ${bytes(d.downloaded)}` : bytes(d.downloaded);
@@ -327,7 +333,6 @@ function paintRow(el, d) {
   st.className = 'st ' + d.status;
   st.textContent = STATUS[d.status] || d.status;
 }
-const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
 
 function visible() {
   const q = query.toLowerCase();
@@ -373,23 +378,49 @@ function renderStatus() {
 }
 
 // ---- detail panel ----------------------------------------------------------------
+// The detail bar shows a name and a link up to a length that covers most downloads. Longer ones are cut with an
+// ellipsis (the name keeps its last characters so the file type stays visible), and a tooltip carries the whole text.
+const NAME_MAX = 75, URL_MAX = 90;
+function shorten(s, max, keepTail = 0) {
+  if (s.length <= max) return s;
+  return s.slice(0, max - 1 - keepTail) + '…' + (keepTail ? s.slice(-keepTail) : '');
+}
+// The tooltip is there only when something is hidden: by the length limit, or by the width of the bar.
+function setClipped(el, full, shown) {
+  el.textContent = shown;
+  el.title = shown !== full || el.scrollWidth > el.clientWidth ? full : '';
+}
+
 function renderDetail() {
   const d = items.get(selected);
-  $('dName').textContent = d ? d.filename || d.url : 'No download selected';
-  $('dUrl').textContent = d ? d.url : '';
-  $('dConn').textContent = d ? `${d.connections} of ${d.maxConnections}` : '';
+  $('detail').hidden = !d;   // with nothing selected the bar is not there at all
+  if (!d) return;
+  const fullName = d.filename || d.url;
+  setClipped($('dName'), fullName, shorten(fullName, NAME_MAX, 12));
+  setClipped($('dUrl'), d.url, shorten(d.url, URL_MAX));
+  $('dConn').textContent = d ? `${d.connections} of ${d.maxConnections} connections` : '';
   $('dSpeed').textContent = d ? (d.speed > 0 ? bytes(d.speed) + '/s' : '') : '';
   const f = [];
   if (d) {
     f.push(['Size', d.size > 0 ? bytes(d.size) : 'unknown'], ['Done', bytes(d.downloaded)],
-      ['Resume', d.resumable ? 'supported' : 'not supported'], ['Type', d.type === 'hls' ? 'HLS video stream' : d.type === 'dash' ? 'DASH video stream' : d.mime || 'unknown'],
-      ['Folder', d.dir], [d.chunks ? 'Chunks' : 'Segments', d.chunks ? `${d.chunks[0]} of ${d.chunks[1]}` : String(d.segments.length)], ['Added', new Date(d.addedAt).toLocaleString()]);
+      ['Resume', d.resumable ? 'yes' : 'no'], ['Type', d.type === 'hls' ? 'HLS stream' : d.type === 'dash' ? 'DASH stream' : (d.mime || 'unknown').replace(/^application\//, '')],
+      ['Folder', d.dir], [d.chunks ? 'Chunks' : 'Segments', d.chunks ? `${d.chunks[0]} of ${d.chunks[1]}` : String(d.segments.length)], ['Added', fmtDate(d.addedAt)]);
     if (d.checksum) f.push(['Checksum', 'checked on finish']);
   }
-  $('facts').innerHTML = f.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  $('facts').innerHTML = f.map(([k, v]) => `<div${k === 'Folder' ? ' class="wide"' : ''}><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  for (const dd of $('facts').querySelectorAll('dd')) dd.title = dd.scrollWidth > dd.clientWidth ? dd.textContent : '';
   drawSegments(d);
   drawGraph();
 }
+let copyTimer = null;
+$('dCopy').onclick = () => {
+  if (!selected) return;
+  sg.copyUrl(selected);
+  $('dCopy').classList.add('done');
+  $('dCopy').title = 'Copied';
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { $('dCopy').classList.remove('done'); $('dCopy').title = 'Copy link'; }, 1400);
+};
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function fit(c) {

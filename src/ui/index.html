@@ -58,10 +58,20 @@
 
     <section class="detail" id="detail">
       <div class="detail-left">
-        <div class="detail-title" id="dName">No download selected</div>
-        <div class="detail-url" id="dUrl"></div>
-        <div class="seglabel">Connections <span id="dConn"></span></div>
-        <canvas id="segmap" height="26"></canvas>
+        <div class="detail-head">
+          <div class="detail-title" id="dName"></div>
+          <div class="detail-urlrow">
+            <span class="detail-url" id="dUrl"></span>
+            <button class="copy-btn" id="dCopy" title="Copy link" aria-label="Copy link">
+              <svg class="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>
+              <svg class="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="conn-row">
+          <canvas id="segmap" height="26"></canvas>
+          <span class="conn-text" id="dConn"></span>
+        </div>
         <dl class="facts" id="facts"></dl>
       </div>
       <div class="detail-right">
@@ -195,7 +205,7 @@
 
       <section id="help4">
         <h3><span>4</span> Tools</h3>
-        <p>Tools are small helpers inside Mjolnir. For now there are two.</p>
+        <p>Tools are small helpers inside Mjolnir. For now there is one.</p>
         <h4>Audio extractor</h4>
         <p>It takes the sound out of a video and saves it as an audio file. It does not change the sound in any way, so the quality stays the same, and it finishes in seconds.</p>
         <ol>
@@ -205,15 +215,6 @@
           <li>Choose where to save: next to the video, or in a folder you pick.</li>
           <li>Click <b>Extract audio</b>. The finished files are listed under Results.</li>
         </ol>
-        <h4>Clipboard</h4>
-        <p>It remembers the last 25 things you copied, text and pictures, so you can use them again. It keeps working in the background while Mjolnir is open.</p>
-        <ol>
-          <li>Copy things as you normally do, with Ctrl+C or Cut. Nothing else to do.</li>
-          <li>Click <b>Clipboard</b> under Tools in the left list to see them, newest first.</li>
-          <li>Click an item, or its <b>Copy</b> button, to put it back on your clipboard. Then paste it anywhere. The item you used moves to the top.</li>
-          <li>When the list is full, the item you used longest ago is removed to make room. Pictures can be PNG, JPG, GIF and more. Items bigger than 10 MB are skipped.</li>
-        </ol>
-        <p>Use <b>Pause</b> before you copy something private, like a password. Copies from password managers are never kept.</p>
       </section>
 
     </div>

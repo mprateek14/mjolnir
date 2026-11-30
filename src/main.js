@@ -10,6 +10,7 @@ const { DownloaderHost } = require('./downloaders/host');
 const { PhoneLink } = require('./phonelink/server');
 const updates = require('./updates');
 const bridgeAuth = require('./bridgeauth');
+const { Handoff } = require('./handoff');
 
 const PORT = Number(process.env.MJOLNIR_BRIDGE_PORT) || 24680;   // the variable is for tests that run beside a running copy
 let phone = null;
@@ -149,7 +150,7 @@ const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.s
 // One small always-on-top window per link the browser hands over. It works without the main window.
 const captures = new Map(); // webContents id -> { job, win }
 let capOffset = 0;
-function openCapture(job) {
+function openCapture(job, ticket) {
   const w = new BrowserWindow({
     width: 540, height: 305, resizable: false, maximizable: false, minimizable: true, show: false,
     title: 'Mjolnir: file info', backgroundColor: '#0f1115', autoHideMenuBar: true,
@@ -158,8 +159,9 @@ function openCapture(job) {
   });
   w.setMenuBarVisibility(false);
   const id = w.webContents.id;
-  captures.set(id, { job: { ...job, dir: mgr.settings.downloadDir }, win: w });
-  w.on('closed', () => captures.delete(id));
+  captures.set(id, { job: { ...job, dir: mgr.settings.downloadDir }, win: w, ticket });
+  // closed without Start download or Download later: the browser should carry on with its own download
+  w.on('closed', () => { const c = captures.get(id); if (c && c.ticket) handoff.resolve(c.ticket, 'dismissed'); captures.delete(id); });
   w.once('ready-to-show', () => {
     const { workArea } = require('electron').screen.getPrimaryDisplay();
     const [ww, wh] = w.getSize();
@@ -184,7 +186,12 @@ function captureIpc() {
     return r.canceled ? null : r.filePaths[0];
   });
   ipcMain.handle('cap:submit', (e, item) => {
-    try { mgr.add(item); return { ok: true }; } catch (err) { return { error: err.message }; }
+    try {
+      mgr.add(item);
+      const c = of(e);
+      if (c && c.ticket) handoff.resolve(c.ticket, 'taken');
+      return { ok: true };
+    } catch (err) { return { error: err.message }; }
   });
   ipcMain.handle('cap:close', (e) => { const c = of(e); if (c) c.win.close(); });
 }
@@ -193,6 +200,8 @@ function captureIpc() {
 // Only our extension may use the bridge, so web pages cannot queue downloads (see src/bridgeauth.js).
 // Extensions from before the fixed extension ID still get in with the old token until they are updated.
 const allowed = (req) => bridgeAuth.authorize(req.headers, mgr.settings.extensionToken);
+// A download the browser started waits while the file-info window is open; the extension asks what the user did (src/handoff.js).
+const handoff = new Handoff();
 function startBridge() {
   const srv = http.createServer((req, res) => {
     const cors = bridgeAuth.corsHeaders(req.headers);
@@ -205,17 +214,21 @@ function startBridge() {
       res.writeHead(200, { ...cors, 'content-type': 'application/json' });
       return res.end(JSON.stringify({ app: 'mjolnir', version: appVersion(), enabled: mgr.settings.extensionEnabled !== false, minBytes: Math.max(0, Number(mgr.settings.extensionMinMB) || 0) * 1024 * 1024 }));
     }
-    if (req.method !== 'POST' || !['/add', '/stream', '/link'].includes(req.url)) { res.writeHead(404, cors); return res.end(); }
+    if (req.method !== 'POST' || !['/add', '/stream', '/link', '/result'].includes(req.url)) { res.writeHead(404, cors); return res.end(); }
     if (!allowed(req)) { res.writeHead(401, cors); return res.end('not allowed'); }
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 1e6) req.destroy(); });
     req.on('end', () => {
       try {
-        const { url, referrer, cookie, userAgent, filename } = JSON.parse(body);
+        const { url, referrer, cookie, userAgent, filename, ticket } = JSON.parse(body);
         const headers = {};
         if (referrer) headers.referer = referrer;
         if (cookie) headers.cookie = cookie;
         if (userAgent) headers['user-agent'] = userAgent;
+        if (req.url === '/result') {
+          res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ state: handoff.state(ticket) }));
+        }
         if (req.url === '/link') {
           // A page link (YouTube today): the matching downloader opens its own small window.
           const opened = host ? host.openCapture(url) : false;
@@ -229,7 +242,10 @@ function startBridge() {
           send('open-add', { url, headers });
         } else {
           // Ask first, like IDM: a small window of its own, so the browser stays in front and the main app stays closed.
-          openCapture({ url, headers, filename: filename || '' });
+          const t = handoff.open();
+          openCapture({ url, headers, filename: filename || '' }, t);
+          res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ ticket: t }));
         }
         res.writeHead(200, cors); res.end('ok');
       } catch (e) { res.writeHead(400, cors); res.end(e.message); }
